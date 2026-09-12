@@ -1,7 +1,8 @@
 # IC Screening One-Pager
 
-Ingests an investor pitch deck plus supporting documents, runs a skeptical
-investment-committee review against the Claude API, and emits:
+Ingests an investor pitch deck plus supporting documents - individually, or as
+a single `.zip` - runs a skeptical investment-committee review against the
+Claude API, and emits:
 
 | File | What it is |
 |---|---|
@@ -66,6 +67,17 @@ margins are never reduced, and there is never a second page.
 python -m pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...        # or put it in .env
 ```
+
+Accepts `.pdf`, `.pptx`, `.ppt`, `.xlsx`, `.xlsm`, and `.zip`. An archive is
+expanded before anything else: the primary deck is chosen from its contents
+(a presentation beats a spreadsheet, a deck-sounding filename beats a generic
+one) and everything else becomes supporting material. The choice is recorded in
+the run warnings, so "which file did it treat as the deck" always has an answer.
+
+Archives are treated as hostile input: path traversal is refused, members are
+flattened into one directory, nested archives are not recursed, and expansion is
+bounded by member count, total size, and per-member compression ratio
+(`IC_ARCHIVE_MAX_FILES`, `IC_ARCHIVE_MAX_TOTAL_MB`, `IC_ARCHIVE_MAX_RATIO`).
 
 Python 3.11+. Optional extras:
 

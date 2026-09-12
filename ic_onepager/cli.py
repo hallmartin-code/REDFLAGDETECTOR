@@ -118,8 +118,13 @@ def schema_cmd() -> None:
 
 @app.command("review")
 def review_cmd(
-    deck: Path = typer.Argument(..., help="Pitch deck (.pdf, .pptx, .ppt)."),
-    supporting: list[Path] = typer.Argument(None, help="Supporting documents."),
+    deck: Path = typer.Argument(
+        ...,
+        help="Pitch deck (.pdf, .pptx, .ppt) or a .zip containing it.",
+    ),
+    supporting: list[Path] = typer.Argument(
+        None, help="Supporting documents, or archives of them."
+    ),
     out: Path = typer.Option(Path("./output"), "--out", help="Output directory."),
     company: str = typer.Option(None, "--company", help="Override detected company name."),
     submitter: str = typer.Option(None, "--submitter", help='"Name <email>".'),

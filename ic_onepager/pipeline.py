@@ -22,6 +22,7 @@ from .analyze.rank import rank_findings
 from .analyze.validate import data_coverage_pct, validate
 from .compute.pipeline import compute_all
 from .config import Settings, get_brand, get_settings
+from .ingest.archive import ArchiveError, choose_deck, extract_archive, is_archive
 from .ingest.router import UnreadableSource, build_index
 from .lead.build import build_lead
 from .lead.writers import (
@@ -65,6 +66,52 @@ class RunOutputs:
         ]
 
 
+def _expand_archives(
+    deck: Path,
+    supporting: list[Path],
+    *,
+    out_dir: Path,
+    run_id: str,
+    settings: Settings,
+    workdir: Path | None,
+) -> tuple[Path, list[Path], list[str]]:
+    """Replace any .zip with the documents inside it.
+
+    When the deck itself is an archive, the primary deck is chosen from its
+    contents and everything else becomes supporting material. The choice is
+    recorded, because "which file did it treat as the deck" is the first thing
+    someone will ask when the output looks wrong.
+    """
+    notes: list[str] = []
+    if not is_archive(deck) and not any(is_archive(p) for p in supporting):
+        return deck, supporting, notes
+
+    scratch = (workdir or out_dir) / f"_archive_{run_id}"
+
+    expanded_supporting: list[Path] = []
+    for path in supporting:
+        if not is_archive(path):
+            expanded_supporting.append(path)
+            continue
+        result = extract_archive(path, scratch / path.stem, settings=settings)
+        expanded_supporting.extend(result.files)
+        notes.extend(result.notes)
+        notes.extend(f"{path.name}: skipped {s}" for s in result.skipped)
+
+    if is_archive(deck):
+        result = extract_archive(deck, scratch / deck.stem, settings=settings)
+        chosen, rest = choose_deck(result.files)
+        notes.extend(result.notes)
+        notes.extend(f"{deck.name}: skipped {s}" for s in result.skipped)
+        notes.append(
+            f"{deck.name}: treating {chosen.name} as the deck"
+            + (f"; {len(rest)} file(s) as supporting material" if rest else "")
+        )
+        return chosen, rest + expanded_supporting, notes
+
+    return deck, expanded_supporting, notes
+
+
 def _dump(workdir: Path | None, name: str, text: str) -> None:
     if workdir is None:
         return
@@ -97,6 +144,18 @@ def run_review(
     run_id = uuid.uuid4().hex[:12]
     started = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     warnings: list[str] = []
+
+    # -- expand archives -------------------------------------------------
+    # A .zip may arrive as the deck itself or alongside it. Expansion happens
+    # before anything else so the rest of the pipeline only ever sees documents.
+    try:
+        deck, supporting, archive_notes = _expand_archives(
+            deck, supporting, out_dir=Path(out_dir), run_id=run_id,
+            settings=settings, workdir=workdir,
+        )
+    except ArchiveError as exc:
+        raise PipelineError(str(exc), stage="ingest", exit_code=1) from exc
+    warnings.extend(archive_notes)
 
     # -- ingest ----------------------------------------------------------
     try:

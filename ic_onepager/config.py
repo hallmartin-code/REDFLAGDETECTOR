@@ -72,6 +72,19 @@ class Settings(BaseSettings):
     default_max_flags: int = 8
     output_dir: Path = Path("./output")
 
+    # -- archive expansion ----------------------------------------------
+    # An uploaded .zip is untrusted input on a public endpoint, so expansion
+    # is bounded on three axes: how many members, how much they expand to in
+    # total, and how far any single member expands relative to its stored
+    # size. The last one is what catches a zip bomb.
+    archive_max_files: int = Field(default=50, alias="IC_ARCHIVE_MAX_FILES")
+    archive_max_total_mb: int = Field(default=200, alias="IC_ARCHIVE_MAX_TOTAL_MB")
+    archive_max_ratio: int = Field(default=200, alias="IC_ARCHIVE_MAX_RATIO")
+
+    @property
+    def archive_max_total_bytes(self) -> int:
+        return self.archive_max_total_mb * 1024 * 1024
+
     # -- email notification (Resend) ------------------------------------
     resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
     email_enabled: bool = Field(default=True, alias="IC_EMAIL_ENABLED")

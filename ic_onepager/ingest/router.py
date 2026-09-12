@@ -15,7 +15,13 @@ log = logging.getLogger(__name__)
 
 DECK_EXTS = {".pdf", ".pptx", ".ppt"}
 SHEET_EXTS = {".xlsx", ".xlsm"}
-SUPPORTED_EXTS = DECK_EXTS | SHEET_EXTS
+ARCHIVE_EXTS = {".zip"}
+
+# What an extractor can turn into text.
+DOCUMENT_EXTS = DECK_EXTS | SHEET_EXTS
+# What a user may hand the app. An archive is expanded into DOCUMENT_EXTS
+# first; extract_file never sees one.
+SUPPORTED_EXTS = DOCUMENT_EXTS | ARCHIVE_EXTS
 
 
 class UnreadableSource(RuntimeError):
@@ -85,6 +91,11 @@ def extract_file(
     except Exception as exc:
         raise UnreadableSource(f"{path.name}: extraction failed ({exc})") from exc
 
+    if ext in ARCHIVE_EXTS:
+        raise UnreadableSource(
+            f"{path.name}: archives are expanded before extraction; "
+            f"extract_file should never receive one"
+        )
     raise UnreadableSource(
         f"{path.name}: unsupported file type '{ext}'. "
         f"Supported: {', '.join(sorted(SUPPORTED_EXTS))}"

@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from ic_onepager.analyze.prompt import OperatorMetadata
 from ic_onepager.config import get_settings
 from ic_onepager.ingest.router import SUPPORTED_EXTS
-from ic_onepager.lead.build import VALID_CONSENT, parse_submitter
+from ic_onepager.lead.build import parse_submitter
 from ic_onepager.pipeline import PipelineError, run_review
 
 from .jobs import Job, JobStore
@@ -121,7 +121,6 @@ def index(request: Request) -> HTMLResponse:
     return TEMPLATES.TemplateResponse(
         request, "index.html",
         {
-            "consent_options": VALID_CONSENT,
             "model": settings.model,
             "api_key_configured": bool(settings.anthropic_api_key),
             "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
@@ -197,8 +196,6 @@ async def start_review(
     supporting: list[UploadFile] = File(default=[]),
     submitter: str = Form(""),
     source_channel: str = Form(""),
-    consent: str = Form("not_obtained"),
-    consent_source: str = Form(""),
     owner: str = Form(""),
     company: str = Form(""),
     max_flags: int = Form(8),
@@ -232,9 +229,13 @@ async def start_review(
         submitter_name=name,
         submitter_email=email,
         source_channel=source_channel or None,
-        # Consent is taken only from this explicit field and defaults closed.
-        consent_status=consent if consent in VALID_CONSENT else "not_obtained",
-        consent_source=consent_source or None,
+        # The consent field was removed from the form at the owner's request, so
+        # the web path supplies none and it stays at its closed default. The
+        # pipeline still refuses to infer consent from the upload itself; the
+        # remaining ways to record it are the CLI's --consent flag and a
+        # machine-readable declaration inside the materials.
+        consent_status="not_obtained",
+        consent_source=None,
         owner=owner or None,
         company_override=company or None,
         max_flags=max_flags,

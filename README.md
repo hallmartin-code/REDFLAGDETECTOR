@@ -41,6 +41,11 @@ neither a computed fact nor a source document is flagged in
 machine-readable field in the materials. That a deck was shared is not consent.
 Anything short of `obtained` puts the lead on `hold`.
 
+The web form no longer asks for consent, so **every web-submitted run reports
+`not_obtained` and its lead goes to `hold`**. The two remaining ways to record
+it are the CLI's `--consent` flag and a `consent_to_share: obtained` line in the
+materials themselves.
+
 **Email never costs you a review.** The notification is the last step and is
 wrapped so it cannot raise. If Resend is unreachable, misconfigured, or rate
 limited, the artifacts are still written and the reason is recorded on the run

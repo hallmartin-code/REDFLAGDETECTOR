@@ -114,19 +114,20 @@ class TestUploadValidation:
         assert "/" not in safe_name("x/y/z.pdf")
 
 
-class TestConsentHandling:
-    def test_form_defaults_to_not_obtained(self, client):
-        html = client.get("/").text
-        assert 'value="not_obtained" selected' in html
+class TestConsentWithoutAForm:
+    """The consent field was removed from the UI; the guarantee behind it was not.
 
-    def test_pipeline_receives_the_chosen_consent_value(self, client, monkeypatch):
-        """The operator's choice is passed through verbatim, never inferred."""
+    With nothing to supply a value, consent stays at its closed default, so web
+    runs report `not_obtained` and their leads go to hold. What must not happen
+    is the app inferring consent from the fact that someone uploaded a deck.
+    """
+
+    def _capture_meta(self, client, monkeypatch, **form):
         captured = {}
 
         def fake_run_review(deck, supporting, **kwargs):
-            captured["consent"] = kwargs["meta"].consent_status
-            captured["source"] = kwargs["meta"].consent_source
-            raise RuntimeError("stop here: only the metadata is under test")
+            captured["meta"] = kwargs["meta"]
+            raise RuntimeError("stop: only the metadata is under test")
 
         from webapp import app as app_module
 
@@ -136,47 +137,62 @@ class TestConsentHandling:
         r = client.post(
             "/review",
             files={"deck": (deck.name, deck.read_bytes(), "application/pdf")},
-            data={"consent": "verbal_only", "consent_source": "call on 3 Mar"},
-        )
-        assert r.status_code == 202
-
-        job_id = r.json()["job_id"]
-        for _ in range(50):
-            state = client.get(f"/jobs/{job_id}.json").json()
-            if state["status"] in ("done", "failed"):
-                break
-            import time
-
-            time.sleep(0.1)
-        assert captured["consent"] == "verbal_only"
-        assert captured["source"] == "call on 3 Mar"
-
-    def test_an_unknown_consent_value_falls_back_to_closed(self, client, monkeypatch):
-        captured = {}
-
-        def fake_run_review(deck, supporting, **kwargs):
-            captured["consent"] = kwargs["meta"].consent_status
-            raise RuntimeError("stop")
-
-        from webapp import app as app_module
-
-        monkeypatch.setattr(app_module, "run_review", fake_run_review)
-
-        deck = FIXTURES / "messy" / "vaneer_deck.pdf"
-        r = client.post(
-            "/review",
-            files={"deck": (deck.name, deck.read_bytes(), "application/pdf")},
-            data={"consent": "definitely_fine_honestly"},
+            data=form,
         )
         assert r.status_code == 202
         job_id = r.json()["job_id"]
-        for _ in range(50):
+        for _ in range(60):
             if client.get(f"/jobs/{job_id}.json").json()["status"] in ("done", "failed"):
                 break
             import time
 
             time.sleep(0.1)
-        assert captured["consent"] == "not_obtained"
+        return captured["meta"]
+
+    def test_the_form_has_no_consent_field(self, client):
+        html = client.get("/").text
+        assert 'name="consent"' not in html
+        assert 'name="consent_source"' not in html
+
+    def test_an_upload_is_never_read_as_consent(self, client, monkeypatch):
+        meta = self._capture_meta(client, monkeypatch)
+        assert meta.consent_status == "not_obtained"
+        assert meta.consent_source is None
+
+    def test_a_posted_consent_value_is_ignored(self, client, monkeypatch):
+        """The field is gone; a crafted POST must not reinstate it."""
+        meta = self._capture_meta(
+            client, monkeypatch, consent="obtained", consent_source="trust me"
+        )
+        assert meta.consent_status == "not_obtained"
+        assert meta.consent_source is None
+
+    def test_a_declaration_in_the_materials_is_still_honoured(self):
+        """The remaining non-CLI path to consent still works."""
+        from ic_onepager.ingest.index import ExtractionIndex, Page, SourceDocument
+        from ic_onepager.lead.build import resolve_consent
+
+        page = Page(source_file="deck.pptx", page_number=1, locator="slide 1",
+                    kind="deck", raw_text="consent_to_share: obtained")
+        doc = SourceDocument(path="d", filename="deck.pptx", kind="deck",
+                             ext=".pptx", pages=[page])
+        status, source = resolve_consent("not_obtained", None, ExtractionIndex([doc]))
+        assert status == "obtained"
+        assert "deck.pptx slide 1" in source
+
+    def test_web_runs_therefore_hold(self):
+        """The visible consequence of removing the field, pinned as a test."""
+        from ic_onepager.analyze.prompt import OperatorMetadata
+        from ic_onepager.lead.build import build_lead
+
+        from .test_render import make_analysis
+
+        analysis = make_analysis(n_findings=2)
+        analysis.company.raise_target = "$6M"
+        lead = build_lead(analysis, OperatorMetadata())  # web-path defaults
+        assert lead.consent_status == "not_obtained"
+        assert lead.urgency == "hold"
+        assert "consent" in lead.next_action.lower()
 
 
 class TestInterfaceMatchesTheServer:
@@ -234,13 +250,6 @@ class TestInterfaceMatchesTheServer:
         assert "not configured" in html
         assert "emailed to" not in html
 
-    def test_consent_stays_visible_not_collapsed(self, client):
-        """Consent is load-bearing, so it must not sit inside the <details>."""
-        html = client.get("/").text
-        consent_at = html.index('class="consent"')
-        details_at = html.index("<details")
-        assert consent_at < details_at
-
 
 class TestBranding:
     """The icon set is public, complete, and derived from one source asset."""
@@ -256,8 +265,7 @@ class TestBranding:
         assert (Path("webapp/static") / name).exists(), f"{name} is missing"
 
     @pytest.mark.parametrize("name", ASSETS)
-    def test_asset_is_served_without_signing_in(self, client, name):
-        """A login page with a broken favicon looks broken."""
+    def test_asset_is_served(self, client, name):
         r = client.get(f"/static/{name}")
         assert r.status_code == 200
         assert len(r.content) > 0

@@ -47,30 +47,6 @@
       <div class="chips" id="sup-chips"></div>
     </div>
 
-    <!-- consent: load-bearing, so it stays visible rather than collapsed -->
-    <div class="consent">
-      <label class="lbl" for="consent">Consent</label>
-      <div class="row">
-        <div>
-          <select id="consent" name="consent">
-            {% for option in consent_options %}
-              <option value="{{ option }}" {% if option == 'not_obtained' %}selected{% endif %}>
-                {{ option.replace('_', ' ') }}
-              </option>
-            {% endfor %}
-          </select>
-        </div>
-        <div>
-          <input id="consent_source" name="consent_source" type="text"
-                 placeholder="where it is recorded — e.g. email thread, 12 Mar">
-        </div>
-      </div>
-      <span class="hint">
-        Recorded, never inferred — that a deck was shared is not consent. Anything
-        other than <b>obtained</b> puts the lead on hold.
-      </span>
-    </div>
-
     <!-- everything else is optional -->
     <details class="opts">
       <summary>Provenance &amp; options</summary>

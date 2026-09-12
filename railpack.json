@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "python",
+  "packages": {
+    "python": "3.12"
+  },
+  "aptPackages": ["tesseract-ocr", "poppler-utils"],
+  "deploy": {
+    "startCommand": "uvicorn webapp.app:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 75"
+  }
+}

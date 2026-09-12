@@ -121,7 +121,6 @@ railway up
 | Variable | Required | Notes |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | yes | From console.anthropic.com → Settings → API keys |
-| `IC_APP_TOKEN` | yes | Gates every upload route. The app refuses to serve without it. |
 | `IC_MODEL` | no | Default `claude-opus-5` |
 | `IC_EFFORT` | no | `low`…`max`, default `high` |
 | `IC_MAX_UPLOAD_MB` | no | Default 25 |
@@ -132,22 +131,19 @@ railway up
 | `IC_EMAIL_ENABLED` | no | `false` turns notifications off |
 | `IC_EMAIL_ATTACH` | no | `false` sends the summary without attachments |
 
-Generate a token with:
+**3. Open the URL** and upload a deck.
 
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-**3. Open the URL**, sign in with `IC_APP_TOKEN`, upload a deck.
-
-`GET /healthz` reports whether the key and token are configured, and is used as
-the Railway healthcheck.
+`GET /healthz` reports whether the API key and email are configured, and is
+used as the Railway healthcheck.
 
 ### Operational notes
 
-* **The app is closed by default.** With no `IC_APP_TOKEN` it returns 503 on
-  every upload route. A forgotten deployment is shut, not open — these are
-  confidential decks.
+* **The app is open.** There is no sign-in: anyone who can reach the URL can
+  start a review, which spends API budget and mails the result to
+  `IC_EMAIL_TO`. This is deliberate, at the owner's instruction. The only
+  limits are structural — 25MB per file, 6 files per run, two concurrent runs
+  per container. Treat the URL itself as the only thing standing between an
+  outsider and your Anthropic bill.
 * **Runs take minutes.** The request returns `202` immediately with a job id and
   the browser polls; nothing depends on a long-held HTTP connection.
 * **Storage is ephemeral.** Uploads and outputs live in the container's temp

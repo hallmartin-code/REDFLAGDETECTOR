@@ -4,33 +4,23 @@ The web app is a thin shell around `ic_onepager.pipeline.run_review`: identical
 inputs produce identical artifacts whether the run is started here or from the
 CLI. Nothing about the analysis lives in this module.
 
-Two properties matter operationally:
-  * Uploaded material is confidential. The app refuses to serve anything until
-    IC_APP_TOKEN is set, so a forgotten deployment is closed rather than open.
-  * A run takes minutes, so it happens on a worker thread and the browser polls.
+The app is deliberately open: there is no sign-in, and anyone who can reach
+the URL can start a review. That is the owner's decision, taken knowing the
+endpoint spends API budget and mails results to the configured inbox. The only
+limits are structural - upload size, file count, and two concurrent runs.
+
+A run takes minutes, so it happens on a worker thread and the browser polls.
 """
 
 from __future__ import annotations
 
-import hmac
 import logging
 import os
 import re
-import secrets
 from pathlib import Path
 
-from fastapi import (
-    Cookie,
-    Depends,
-    FastAPI,
-    File,
-    Form,
-    HTTPException,
-    Request,
-    UploadFile,
-    status,
-)
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -50,16 +40,13 @@ TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 MAX_UPLOAD_BYTES = int(os.environ.get("IC_MAX_UPLOAD_MB", "25")) * 1024 * 1024
 MAX_FILES = int(os.environ.get("IC_MAX_FILES", "6"))
 WORK_ROOT = Path(os.environ.get("IC_WORK_DIR", "/tmp/ic-onepager-runs"))
-COOKIE_NAME = "ic_session"
 
 STATIC_DIR = BASE_DIR / "static"
 
 store = JobStore(WORK_ROOT)
 app = FastAPI(title="IC Screening One-Pager", docs_url=None, redoc_url=None)
 
-# Public assets: the brand mark and every icon derived from it. Served without
-# authentication - they carry no deal material, and a login page with a missing
-# favicon looks broken.
+# Brand mark and every icon derived from it.
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -73,34 +60,6 @@ def favicon() -> FileResponse:
     )
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def app_token() -> str | None:
-    token = os.environ.get("IC_APP_TOKEN", "").strip()
-    return token or None
-
-
-def _session_value(token: str) -> str:
-    """Cookie value derived from the token, so the token itself is not stored."""
-    import hashlib
-
-    return hashlib.sha256(f"ic-session:{token}".encode()).hexdigest()
-
-
-def require_auth(ic_session: str | None = Cookie(default=None)) -> None:
-    token = app_token()
-    if token is None:
-        # Refusing to run unprotected is deliberate: the alternative is a public
-        # endpoint that accepts confidential decks.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "IC_APP_TOKEN is not set. Set it in the Railway service variables "
-                "to enable the app; it will not serve uploads unprotected."
-            ),
-        )
-    if not ic_session or not hmac.compare_digest(ic_session, _session_value(token)):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not signed in")
 
 
 def safe_name(name: str) -> str:
@@ -147,57 +106,16 @@ def healthz() -> JSONResponse:
         "ok": True,
         "model": settings.model,
         "api_key_configured": bool(settings.anthropic_api_key),
-        "app_token_configured": app_token() is not None,
+        "email_configured": settings.email_configured and settings.email_enabled,
         "active_jobs": store.active,
     })
-
-
-@app.get("/login", response_class=HTMLResponse, include_in_schema=False)
-def login_form(request: Request, error: str | None = None) -> HTMLResponse:
-    return TEMPLATES.TemplateResponse(
-        request, "login.html",
-        {"error": error, "configured": app_token() is not None},
-    )
-
-
-@app.post("/login", include_in_schema=False)
-def login(token: str = Form(...)) -> RedirectResponse:
-    expected = app_token()
-    if expected is None:
-        raise HTTPException(503, "IC_APP_TOKEN is not set on the server")
-    if not secrets.compare_digest(token.strip(), expected):
-        return RedirectResponse("/login?error=1", status_code=303)
-
-    response = RedirectResponse("/", status_code=303)
-    response.set_cookie(
-        COOKIE_NAME,
-        _session_value(expected),
-        httponly=True,
-        samesite="lax",
-        secure=os.environ.get("IC_COOKIE_SECURE", "1") == "1",
-        max_age=60 * 60 * 12,
-    )
-    return response
-
-
-@app.post("/logout", include_in_schema=False)
-def logout() -> RedirectResponse:
-    response = RedirectResponse("/login", status_code=303)
-    response.delete_cookie(COOKIE_NAME)
-    return response
 
 
 # --------------------------------------------------------------------------
 # review
 # --------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-def index(request: Request, ic_session: str | None = Cookie(default=None)) -> HTMLResponse:
-    token = app_token()
-    if token is None or not ic_session or not hmac.compare_digest(
-        ic_session, _session_value(token)
-    ):
-        return RedirectResponse("/login", status_code=303)
-
+def index(request: Request) -> HTMLResponse:
     settings = get_settings()
     accepted = sorted(SUPPORTED_EXTS)
     return TEMPLATES.TemplateResponse(
@@ -273,7 +191,7 @@ def _execute(
     }
 
 
-@app.post("/review", include_in_schema=False, dependencies=[Depends(require_auth)])
+@app.post("/review", include_in_schema=False)
 async def start_review(
     deck: UploadFile = File(...),
     supporting: list[UploadFile] = File(default=[]),
@@ -329,8 +247,7 @@ async def start_review(
     return JSONResponse({"job_id": job.id, "poll": f"/jobs/{job.id}.json"}, status_code=202)
 
 
-@app.get("/jobs/{job_id}.json", include_in_schema=False,
-         dependencies=[Depends(require_auth)])
+@app.get("/jobs/{job_id}.json", include_in_schema=False)
 def job_json(job_id: str) -> JSONResponse:
     job = store.get(job_id)
     if job is None:
@@ -338,8 +255,7 @@ def job_json(job_id: str) -> JSONResponse:
     return JSONResponse(job.to_dict())
 
 
-@app.get("/jobs/{job_id}", response_class=HTMLResponse, include_in_schema=False,
-         dependencies=[Depends(require_auth)])
+@app.get("/jobs/{job_id}", response_class=HTMLResponse, include_in_schema=False)
 def job_page(request: Request, job_id: str) -> HTMLResponse:
     job = store.get(job_id)
     if job is None:
@@ -347,8 +263,7 @@ def job_page(request: Request, job_id: str) -> HTMLResponse:
     return TEMPLATES.TemplateResponse(request, "job.html", {"job": job})
 
 
-@app.get("/jobs/{job_id}/files/{name}", include_in_schema=False,
-         dependencies=[Depends(require_auth)])
+@app.get("/jobs/{job_id}/files/{name}", include_in_schema=False)
 def download(job_id: str, name: str) -> FileResponse:
     job = store.get(job_id)
     if job is None:

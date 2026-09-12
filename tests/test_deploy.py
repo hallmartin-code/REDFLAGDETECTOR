@@ -143,6 +143,14 @@ class TestStartCommand:
     def test_points_at_the_real_app(self):
         assert "webapp.app:app" in self._procfile_web()
 
+    def test_the_app_exposes_no_sign_in(self):
+        """The owner removed the gate; nothing may quietly reintroduce it."""
+        from webapp.app import app
+
+        routes = {getattr(r, "path", None) for r in app.routes}
+        assert "/login" not in routes
+        assert "/logout" not in routes
+
     def test_healthcheck_path_exists_in_the_app(self):
         railway = json.loads(read("railway.json"))
         path = railway["deploy"]["healthcheckPath"]
@@ -160,7 +168,6 @@ class TestRuntimeAssetsSurviveTheBuild:
         "prompts/rubric.json",
         "webapp/templates/base.html",
         "webapp/templates/index.html",
-        "webapp/templates/login.html",
         "webapp/templates/job.html",
         "webapp/static/favicon.ico",
         "webapp/static/site.webmanifest",

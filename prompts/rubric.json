@@ -1,0 +1,224 @@
+{
+  "version": "1.0.0",
+  "description": "Machine-readable definitions for the twelve flag domains, the deterministic thresholds applied in compute/, and the tolerances used by the cross-document consistency engine. Thresholds live here, never in code.",
+
+  "ranking": {
+    "severity_weight": { "critical": 40, "high": 26, "medium": 14, "low": 6 },
+    "likelihood_weight": { "confirmed": 2.5, "probable": 1.8, "possible": 1.1, "speculative": 0.6 },
+    "priority_scale_max": 100,
+    "pdf_priority_floor": 20
+  },
+
+  "consistency_tolerances": {
+    "default_relative": 0.02,
+    "revenue_relative": 0.02,
+    "arr_relative": 0.02,
+    "burn_relative": 0.05,
+    "cash_relative": 0.02,
+    "headcount_absolute": 0,
+    "customer_count_absolute": 0,
+    "ownership_total_absolute": 0.005,
+    "raise_vs_use_of_funds_relative": 0.02,
+    "growth_rate_absolute": 0.02
+  },
+
+  "thresholds": {
+    "runway_months_critical": 6,
+    "runway_months_high": 9,
+    "founder_ownership_flag": 0.50,
+    "founder_ownership_critical": 0.35,
+    "top_customer_high": 0.20,
+    "top_customer_critical": 0.40,
+    "top3_customer_high": 0.50,
+    "cac_payback_months_high": 24,
+    "ltv_cac_minimum": 3.0,
+    "ltv_cac_min_months_of_data": 12,
+    "ownership_total_target": 1.0,
+    "option_pool_dilution_concern": 0.20,
+    "liquidation_preference_standard": 1.0,
+    "provisional_patent_window_months": 12,
+    "contract_remaining_months_min": 12,
+    "close_window_days_immediate": 30,
+    "close_window_days_high": 90
+  },
+
+  "domains": [
+    {
+      "key": "governance",
+      "label": "Governance",
+      "checks": [
+        "board composition and size",
+        "independent board seats",
+        "founder vs investor control",
+        "protective provisions",
+        "single-signature authority",
+        "missing 83(b) elections or stockholder consents",
+        "no audit or financial review",
+        "related-party transactions",
+        "advisor-heavy but operator-light governance"
+      ]
+    },
+    {
+      "key": "ownership_cap_table",
+      "label": "Ownership & cap table",
+      "checks": [
+        "ownership percentages not summing to 100%",
+        "founder stake below 50% combined pre-Series A (flag) or below 35% (critical)",
+        "dead equity held by inactive parties",
+        "un-vested or fully-vested-at-close founders",
+        "no option pool, or a pool that dilutes the round",
+        "stacked SAFEs with uncapped or MFN terms",
+        "undisclosed prior notes",
+        "non-standard preferences, participating preferred, >1x liquidation preference",
+        "unclear IP assignment from founders"
+      ]
+    },
+    {
+      "key": "customer_revenue_concentration",
+      "label": "Customer & revenue concentration",
+      "checks": [
+        "top customer above 20% of revenue (high) or above 40% (critical)",
+        "top 3 customers above 50%",
+        "single channel partner dependence",
+        "one design partner counted as traction",
+        "pilots or LOIs presented as revenue",
+        "contracts with under 12 months remaining or month-to-month terms on contracted ARR",
+        "auto-renewal absent",
+        "termination for convenience"
+      ]
+    },
+    {
+      "key": "churn_retention",
+      "label": "Churn & retention",
+      "checks": [
+        "gross and net churn conflated",
+        "logo churn quoted while revenue churn hidden",
+        "NRR above 100% asserted without cohort data",
+        "cohort curves truncated at a flattering month",
+        "retention measured on too small an n",
+        "annual churn presented as monthly or vice versa",
+        "no churn disclosure at all on a subscription model"
+      ]
+    },
+    {
+      "key": "unit_economics",
+      "label": "Unit economics",
+      "checks": [
+        "CAC excluding salaries or paid-media loading",
+        "LTV using gross revenue instead of gross margin",
+        "LTV/CAC at or above 3 claimed on under 12 months of data",
+        "payback beyond 24 months",
+        "negative or unexplained gross margin",
+        "COGS that does not scale",
+        "blended CAC hiding paid acquisition cost",
+        "discounting that makes ACV unrepresentative"
+      ]
+    },
+    {
+      "key": "runway_burn",
+      "label": "Runway & burn",
+      "checks": [
+        "runway under 6 months (critical) or under 9 months (high)",
+        "burn trend rising while revenue is flat",
+        "round size not reconciling with the plan it funds",
+        "hiring plan implying a burn the raise cannot cover",
+        "milestones promised past the cash-out date",
+        "no bridge",
+        "bank covenants or debt service ignored",
+        "payroll-tax or accounts-payable arrears"
+      ]
+    },
+    {
+      "key": "valuation",
+      "label": "Valuation",
+      "checks": [
+        "implied revenue or ARR multiple against stage-appropriate comparables",
+        "flat or down-round dynamics against prior post-money",
+        "valuation self-set rather than set by a lead",
+        "pre-money and post-money confusion",
+        "option pool shuffle",
+        "valuation requiring a growth rate the model does not contain"
+      ]
+    },
+    {
+      "key": "regulatory_compliance",
+      "label": "Regulatory & compliance",
+      "checks": [
+        "licensing or registration required and absent",
+        "FDA, CLIA or HIPAA exposure",
+        "SEC, FINRA or money-transmission exposure",
+        "GDPR or CCPA data handling",
+        "export controls",
+        "state-by-state regulatory patchwork",
+        "claims that regulation does not apply",
+        "reimbursement pathway assumed rather than established",
+        "clinical or trial timelines that ignore agency review time"
+      ]
+    },
+    {
+      "key": "intellectual_property",
+      "label": "Intellectual property",
+      "checks": [
+        "no filings on a technology-differentiated claim",
+        "provisionals past the 12-month conversion window",
+        "university or employer ownership, or an unsigned licence",
+        "licence with field-of-use limits or milestone and diligence obligations",
+        "copyleft open-source in a proprietary stack",
+        "trademark conflicts",
+        "inventor no longer with the company",
+        "trade-secret-only posture"
+      ]
+    },
+    {
+      "key": "litigation_liabilities",
+      "label": "Litigation & liabilities",
+      "checks": [
+        "pending or threatened suits",
+        "founder disputes",
+        "departed co-founder with equity claims",
+        "employment or IP claims",
+        "customer disputes",
+        "judgments or liens",
+        "undisclosed contingent liabilities",
+        "indemnity exposure in customer contracts",
+        "uninsured risk"
+      ]
+    },
+    {
+      "key": "team_gaps",
+      "label": "Team gaps",
+      "checks": [
+        "no full-time CEO or a part-time founding team",
+        "missing the function the strategy depends on",
+        "no engineering ownership",
+        "outsourced core product",
+        "first-time founders with no domain exposure",
+        "key-person dependency",
+        "advisors listed to imply involvement",
+        "recent or unexplained senior departures",
+        "sub-market compensation masking real burn"
+      ]
+    },
+    {
+      "key": "inconsistent_statements",
+      "label": "Inconsistent statements",
+      "checks": [
+        "the same metric stated differently across documents or slides",
+        "deck revenue against financial-model revenue for the same period",
+        "cap table ownership against the equity narrative",
+        "contracted ARR against the sum of parsed contract values",
+        "customer count against logo wall against concentration table",
+        "growth rate asserted against growth computable from the series",
+        "raise amount against use-of-funds total against the hiring plan",
+        "round terms in the deck against the term sheet or SAFE documents",
+        "launch and in-market language against contract and revenue start dates",
+        "top-down TAM with no bottom-up derivation",
+        "a market report cited for the wrong segment or geography",
+        "a CAGR extrapolated past the source horizon",
+        "competitor sets omitting the obvious incumbent",
+        "claims of no direct competitors",
+        "a figure whose cited source cannot be named"
+      ]
+    }
+  ]
+}

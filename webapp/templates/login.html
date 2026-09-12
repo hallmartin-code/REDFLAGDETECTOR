@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Sign in — TEN Capital Network{% endblock %}
+{% block stage_width %}480px{% endblock %}
+{% block content %}
+
+<div class="card">
+  {% if not configured %}
+    <div class="eyebrow is-alert">Not configured</div>
+    <h1>Sign&nbsp;in <span class="to">unavailable</span></h1>
+    <p class="lede" style="margin-bottom:0">
+      <code style="font-family:'JetBrains Mono',monospace;background:var(--navy-950);
+                   border:1px solid var(--navy-700);color:var(--ink-300);
+                   padding:2px 6px;border-radius:5px;font-size:12px">IC_APP_TOKEN</code>
+      is not set on the server, so the app will not accept uploads.
+    </p>
+    <div class="notice warn" style="margin-top:24px">
+      Set it in the Railway service variables and redeploy. This is deliberate:
+      without it the endpoint would accept confidential decks from anyone who
+      found the URL.
+    </div>
+  {% else %}
+    <div class="eyebrow">Restricted</div>
+    <h1>Deck <span class="to">Analyzer</span></h1>
+    <p class="lede">This tool handles confidential founder material. Sign in to continue.</p>
+
+    {% if error %}
+      <div class="notice alert">That token was not accepted.</div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <div class="field">
+        <label class="lbl" for="token">Access token</label>
+        <input id="token" name="token" type="password" autocomplete="current-password"
+               required autofocus placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+      </div>
+      <button class="cta" type="submit">Sign in</button>
+    </form>
+  {% endif %}
+</div>
+
+{% endblock %}

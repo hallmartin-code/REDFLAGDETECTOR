@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ic-onepager"
+version = "0.1.0"
+description = "Skeptical IC screening memo generator for early-stage pitch decks"
+requires-python = ">=3.11"
+dependencies = [
+    "pdfplumber==0.11.10",
+    "python-pptx==1.0.2",
+    "openpyxl==3.1.5",
+    "pandas==3.0.5",
+    "anthropic==0.116.0",
+    "pydantic==2.13.4",
+    "pydantic-settings==2.15.0",
+    "reportlab==5.0.0",
+    "typer==0.27.1",
+    "rich==15.0.0",
+]
+
+[project.optional-dependencies]
+ocr = ["pytesseract==0.3.13", "pdf2image==1.17.0"]
+dev = ["pytest==9.1.1", "pytest-cov==7.1.0", "pytest-mock==3.15.1"]
+
+[project.scripts]
+ic-onepager = "ic_onepager.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["ic_onepager*"]
+
+[tool.setuptools.package-data]
+ic_onepager = ["../prompts/*.md", "../prompts/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

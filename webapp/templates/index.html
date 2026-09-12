@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% block title %}Deck Analyzer — TEN Capital Network{% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="eyebrow">Deck Analyzer</div>
+  <h1>Pitch Deck<span class="arrow">&rarr;</span><span class="to">Investor One&#8209;Pager</span></h1>
+  <p class="lede">
+    Upload a pitch deck and get a single-page IC screening memo. Every finding is
+    grounded in a quote from your material; anything the deck does not disclose is
+    reported as missing, never estimated.
+  </p>
+
+  {% if not api_key_configured %}
+    <div class="notice alert">
+      <strong>ANTHROPIC_API_KEY is not set on the server.</strong><br>
+      Add it to the Railway service variables and redeploy — runs will fail until then.
+    </div>
+  {% endif %}
+
+  <form id="form" method="post" action="/review" enctype="multipart/form-data" novalidate>
+
+    <!-- deck -->
+    <label class="dropzone" id="deck-zone" for="deck-upload">
+      <div class="dropzone-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-100)" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3v4a1 1 0 0 0 1 1h4"/>
+          <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/>
+        </svg>
+      </div>
+      <div class="dropzone-title" id="deck-title">Drop a deck here, or click to choose</div>
+      <div class="dropzone-sub">{{ accept_pretty|safe }} &nbsp;&middot;&nbsp; up to {{ max_mb }}&nbsp;MB</div>
+      <input class="file-input" type="file" id="deck-upload" name="deck"
+             accept="{{ accept_attr }}" required>
+    </label>
+    <div class="chips" id="deck-chips"></div>
+
+    <!-- supporting -->
+    <div style="margin-top:14px">
+      <label class="dropzone compact" id="sup-zone" for="sup-upload">
+        <div class="dropzone-title">+ Add supporting documents <span style="color:var(--ink-600);font-weight:400">(optional)</span></div>
+        <div class="dropzone-sub">financial model &middot; cap table &middot; contracts &middot; metrics</div>
+        <input class="file-input" type="file" id="sup-upload" name="supporting"
+               accept="{{ accept_attr }}" multiple>
+      </label>
+      <div class="chips" id="sup-chips"></div>
+    </div>
+
+    <!-- consent: load-bearing, so it stays visible rather than collapsed -->
+    <div class="consent">
+      <label class="lbl" for="consent">Consent</label>
+      <div class="row">
+        <div>
+          <select id="consent" name="consent">
+            {% for option in consent_options %}
+              <option value="{{ option }}" {% if option == 'not_obtained' %}selected{% endif %}>
+                {{ option.replace('_', ' ') }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <input id="consent_source" name="consent_source" type="text"
+                 placeholder="where it is recorded — e.g. email thread, 12 Mar">
+        </div>
+      </div>
+      <span class="hint">
+        Recorded, never inferred — that a deck was shared is not consent. Anything
+        other than <b>obtained</b> puts the lead on hold.
+      </span>
+    </div>
+
+    <!-- everything else is optional -->
+    <details class="opts">
+      <summary>Provenance &amp; options</summary>
+      <div class="opts-body">
+        <div class="row">
+          <div class="field">
+            <label class="lbl" for="submitter">Submitter</label>
+            <input id="submitter" name="submitter" type="text" placeholder="Name &lt;email@firm.com&gt;">
+          </div>
+          <div class="field">
+            <label class="lbl" for="source_channel">Source channel</label>
+            <input id="source_channel" name="source_channel" type="text"
+                   placeholder="inbound email / referral / event">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label class="lbl" for="owner">Owner</label>
+            <input id="owner" name="owner" type="text" placeholder="who picks this up">
+          </div>
+          <div class="field">
+            <label class="lbl" for="company">Company name</label>
+            <input id="company" name="company" type="text" placeholder="leave blank to detect">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label class="lbl" for="max_flags">Max flags on the page</label>
+            <input id="max_flags" name="max_flags" type="number" value="8" min="1" max="20">
+          </div>
+          <div class="field">
+            <label class="lbl" for="strict">Strict mode</label>
+            <select id="strict" name="strict">
+              <option value="false" selected>off — record validation issues</option>
+              <option value="true">on — flag the run if any check fails</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <button class="cta" id="submit" type="submit" disabled>Generate one-pager PDF</button>
+    <div class="cta-note" id="cta-note">Choose a deck to begin</div>
+  </form>
+
+  <div class="notice alert" id="error" hidden></div>
+
+  <div class="disclosure">
+    Files are processed on the server and deleted automatically.
+    {% if email_configured %}
+      A copy of every generated one-pager is emailed to <code>{{ email_to }}</code>.
+    {% else %}
+      Result emails are not configured, so nothing is sent on completion.
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}
+
+{% block script %}
+<script>
+const MAX_BYTES = {{ max_bytes }};
+const MAX_FILES = {{ max_files }};
+const ACCEPT = {{ accept_list|tojson }};
+
+const form     = document.getElementById('form');
+const button   = document.getElementById('submit');
+const note     = document.getElementById('cta-note');
+const errorEl  = document.getElementById('error');
+
+function fmtSize(bytes){
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+  return bytes + ' B';
+}
+
+function extOf(name){
+  const i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.slice(i).toLowerCase();
+}
+
+/* A DataTransfer lets us rebuild input.files after a removal, which is the
+   only way to take one file back out of a multi-file selection. */
+function setFiles(input, files){
+  const dt = new DataTransfer();
+  files.forEach(f => dt.items.add(f));
+  input.files = dt.files;
+}
+
+function validate(file){
+  if (!ACCEPT.includes(extOf(file.name))) {
+    return file.name + ' is a ' + (extOf(file.name) || 'typeless') +
+           ' file. Accepted: ' + ACCEPT.join(', ');
+  }
+  if (file.size > MAX_BYTES) {
+    return file.name + ' is ' + fmtSize(file.size) + '; the limit is ' + fmtSize(MAX_BYTES);
+  }
+  return null;
+}
+
+function showError(message){
+  errorEl.textContent = message;
+  errorEl.hidden = !message;
+}
+
+function chip(file, onRemove){
+  const el = document.createElement('span');
+  el.className = 'chip-file';
+  el.innerHTML = '<span class="dot"></span>' +
+                 '<span class="nm"></span>' +
+                 '<span class="sz">' + fmtSize(file.size) + '</span>';
+  el.querySelector('.nm').textContent = file.name;
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', 'Remove ' + file.name);
+  remove.textContent = '×';
+  remove.addEventListener('click', (e) => { e.preventDefault(); onRemove(); });
+  el.appendChild(remove);
+  return el;
+}
+
+function wire(zoneId, inputId, chipsId, { multiple, onChange }){
+  const zone   = document.getElementById(zoneId);
+  const input  = document.getElementById(inputId);
+  const chips  = document.getElementById(chipsId);
+
+  function render(){
+    chips.innerHTML = '';
+    Array.from(input.files).forEach((file, index) => {
+      chips.appendChild(chip(file, () => {
+        const kept = Array.from(input.files).filter((_, i) => i !== index);
+        setFiles(input, kept);
+        render();
+      }));
+    });
+    zone.classList.toggle('is-filled', input.files.length > 0);
+    onChange();
+  }
+
+  function accept(list){
+    const incoming = Array.from(list);
+    for (const file of incoming) {
+      const problem = validate(file);
+      if (problem) { showError(problem); return; }
+    }
+    showError('');
+    setFiles(input, multiple ? Array.from(input.files).concat(incoming) : incoming.slice(0, 1));
+    render();
+  }
+
+  input.addEventListener('change', () => accept(input.files));
+
+  ['dragenter', 'dragover'].forEach(type =>
+    zone.addEventListener(type, e => {
+      e.preventDefault();
+      zone.classList.add('is-dragging');
+    }));
+  ['dragleave', 'drop'].forEach(type =>
+    zone.addEventListener(type, e => {
+      e.preventDefault();
+      zone.classList.remove('is-dragging');
+    }));
+  zone.addEventListener('drop', e => {
+    if (e.dataTransfer && e.dataTransfer.files.length) accept(e.dataTransfer.files);
+  });
+
+  return { input, render };
+}
+
+const deck = wire('deck-zone', 'deck-upload', 'deck-chips',
+                  { multiple: false, onChange: refresh });
+const sup  = wire('sup-zone', 'sup-upload', 'sup-chips',
+                  { multiple: true, onChange: refresh });
+
+function refresh(){
+  const hasDeck = deck.input.files.length === 1;
+  const total   = deck.input.files.length + sup.input.files.length;
+  const overrun = total > MAX_FILES;
+
+  document.getElementById('deck-title').textContent = hasDeck
+    ? deck.input.files[0].name
+    : 'Drop a deck here, or click to choose';
+
+  button.disabled = !hasDeck || overrun;
+  if (overrun) {
+    note.textContent = 'At most ' + MAX_FILES + ' files per run';
+    showError('At most ' + MAX_FILES + ' files per run; remove ' + (total - MAX_FILES) + '.');
+  } else if (!hasDeck) {
+    note.textContent = 'Choose a deck to begin';
+  } else {
+    note.textContent = 'Takes a few minutes — the model reads every page';
+  }
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showError('');
+  button.disabled = true;
+  note.textContent = 'Uploading…';
+
+  try {
+    const response = await fetch('/review', { method: 'POST', body: new FormData(form) });
+    if (!response.ok) {
+      let detail = 'Upload failed (' + response.status + ')';
+      try { const body = await response.json(); if (body.detail) detail = body.detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const { job_id } = await response.json();
+    note.textContent = 'Queued…';
+    window.location.href = '/jobs/' + job_id;
+  } catch (err) {
+    showError(err.message);
+    button.disabled = false;
+    refresh();
+  }
+});
+
+refresh();
+</script>
+{% endblock %}

@@ -1,0 +1,222 @@
+{
+  "template_version": "1.0.0",
+  "description": "Structure of the IC screening one-pager. Contains no company data: every value is bound at render time from the Analysis object. render/onepager.py loads this rather than hardcoding layout. Keep in step with templates/onepager_template.md.",
+
+  "page": {
+    "size": "LETTER",
+    "orientation": "portrait",
+    "width_pt": 612,
+    "height_pt": 792,
+    "margin_pt": 36,
+    "max_pages": 1,
+    "font_preference": ["Inter", "Helvetica"],
+    "body_pt": 9.0,
+    "body_min_pt": 8.5,
+    "locator_pt": 7.0,
+    "min_pt_anywhere": 7.0
+  },
+
+  "placeholders": {
+    "syntax": "{{dotted.path}}",
+    "root": "Analysis",
+    "null_policy": "render the field's declared fallback; never blank, never zero, never an estimate"
+  },
+
+  "zones": [
+    {
+      "id": "header",
+      "order": 1,
+      "label": "Header band",
+      "fields": [
+        {
+          "key": "company_name",
+          "source": "company.company_name",
+          "format": "text",
+          "required": true,
+          "max_lines": 1,
+          "overflow": "ellipsis",
+          "style": "title"
+        },
+        {
+          "key": "descriptor",
+          "source": ["company.sector", "company.stage", "company.location"],
+          "format": "join",
+          "separator": " · ",
+          "skip_missing_parts": true,
+          "fallback": "",
+          "style": "subtitle"
+        },
+        {
+          "key": "run_date",
+          "source": "run.run_timestamp",
+          "format": "date",
+          "required": true,
+          "style": "subtitle"
+        },
+        {
+          "key": "wordmark",
+          "source": "brand.logo_path",
+          "fallback_source": "brand.wordmark",
+          "format": "image_or_text",
+          "align": "right"
+        }
+      ]
+    },
+
+    {
+      "id": "verdict",
+      "order": 2,
+      "label": "Verdict block",
+      "is_visual_anchor": true,
+      "fields": [
+        {
+          "key": "recommendation",
+          "source": "verdict.recommendation",
+          "format": "chip",
+          "required": true,
+          "enum": ["pass", "watch", "advance_with_conditions", "advance"]
+        },
+        {
+          "key": "one_line",
+          "source": "verdict.one_line",
+          "format": "text",
+          "max_chars": 160,
+          "style": "lead"
+        },
+        {
+          "key": "confidence",
+          "source": "verdict.confidence",
+          "format": "label",
+          "prefix": "Confidence ",
+          "align": "right",
+          "enum": ["low", "medium", "high"]
+        },
+        {
+          "key": "data_coverage_pct",
+          "source": "data_coverage_pct",
+          "format": "percent_int",
+          "prefix": "Data coverage ",
+          "align": "right"
+        },
+        {
+          "key": "conditions",
+          "source": "verdict.conditions",
+          "format": "list",
+          "render_when": "verdict.recommendation == 'advance_with_conditions'",
+          "fallback": ""
+        }
+      ]
+    },
+
+    {
+      "id": "metric_strip",
+      "order": 3,
+      "label": "Metric strip",
+      "cells_full": 6,
+      "cells_reduced": 4,
+      "reduced_keeps": ["raise_target", "runway_months", "current_revenue", "revenue_growth_pct"],
+      "missing_value_text": "Not disclosed",
+      "missing_value_style": "muted",
+      "fields": [
+        { "key": "raise_target", "label": "Raise", "source": "computed_facts.raise_target", "format": "currency_abbrev" },
+        { "key": "pre_money", "label": "Pre-money", "source": "computed_facts.pre_money", "format": "currency_abbrev" },
+        { "key": "current_revenue", "label": "ARR / Revenue", "source": "computed_facts.current_revenue", "format": "currency_abbrev", "label_from_fact": true },
+        { "key": "revenue_growth_pct", "label": "Growth", "source": "computed_facts.revenue_growth_pct", "format": "percent" },
+        { "key": "runway_months", "label": "Runway", "source": "computed_facts.runway_months", "format": "months" },
+        { "key": "burn_monthly", "label": "Burn", "source": "computed_facts.burn_monthly", "format": "currency_abbrev" }
+      ]
+    },
+
+    {
+      "id": "red_flags",
+      "order": 4,
+      "label": "Red flags",
+      "is_dominant": true,
+      "source": "findings",
+      "sort": ["-priority", "domain_order", "id"],
+      "target_rows": [6, 8],
+      "row_fields": [
+        {
+          "key": "severity",
+          "source": "finding.severity",
+          "format": "chip",
+          "enum": ["critical", "high", "medium", "low"],
+          "greyscale_safe": true,
+          "note": "fill density varies with severity as well as hue"
+        },
+        { "key": "title", "source": "finding.title", "format": "text", "max_chars": 80, "style": "semibold" },
+        { "key": "concern", "source": "finding.concern", "format": "text", "compressible_to": "first_sentence" },
+        { "key": "quantification", "source": "finding.quantification", "format": "text", "omit_when_null": true, "joins_to": "concern" },
+        {
+          "key": "evidence_locator",
+          "source": ["finding.evidence.0.source_file", "finding.evidence.0.locator"],
+          "format": "join",
+          "separator": " ",
+          "style": "locator",
+          "align": "right",
+          "note": "first evidence item only; the full list stays in analysis.json"
+        }
+      ],
+      "excluded": {
+        "dropped_findings": "findings that failed the citation gate never appear here; they are written to analysis.dropped_findings"
+      }
+    },
+
+    {
+      "id": "disclosure_gaps",
+      "order": 5,
+      "label": "Disclosure gaps",
+      "source": "disclosure_gaps",
+      "format": "comma_run",
+      "item_field": "item",
+      "sort": ["-blocks_stage"],
+      "mark_when": "blocks_stage",
+      "collapsed_form": "count plus blocks_stage items only"
+    },
+
+    {
+      "id": "diligence_asks",
+      "order": 6,
+      "label": "Diligence asks",
+      "source": "findings",
+      "item_field": "diligence_ask",
+      "limit": 3,
+      "sort": ["-priority"],
+      "format": "numbered_line"
+    },
+
+    {
+      "id": "footer",
+      "order": 7,
+      "label": "Footer",
+      "style": "locator",
+      "fields": [
+        { "key": "lead_id", "source": "lead.lead_id", "format": "text" },
+        { "key": "sources", "source": "run.document_inventory", "format": "file_with_page_counts" },
+        { "key": "model", "source": "run.model", "format": "text" },
+        { "key": "run_timestamp", "source": "run.run_timestamp", "format": "datetime" },
+        { "key": "disclaimer", "source": "brand.footer_note", "format": "text" }
+      ]
+    }
+  ],
+
+  "overflow_policy": {
+    "measure_before_draw": true,
+    "record_to": "analysis.omitted_from_pdf",
+    "never": ["shrink body below 8.5pt", "reduce margins", "spill to a second page"],
+    "steps": [
+      { "step": 1, "action": "drop_findings_below_priority", "threshold": 20, "order": "lowest_first" },
+      { "step": 2, "action": "compress_concern_to_first_sentence" },
+      { "step": 3, "action": "reduce_metric_strip", "from": 6, "to": 4 },
+      { "step": 4, "action": "collapse_disclosure_gaps_to_blocking_only" },
+      { "step": 5, "action": "truncate_flags_table", "suffix": "+N additional findings in the full analysis JSON" }
+    ]
+  },
+
+  "excluded_by_design": [
+    "any strengths or positive-framing section",
+    "founder or investor contact blocks, emails, personal addresses",
+    "analyst_context values (JSON only, so context is never mistaken for evidence)",
+    "any figure the model produced that compute/ could have derived"
+  ]
+}

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Review — TEN Capital Network{% endblock %}
+{% block content %}
+
+<!-- running -->
+<div class="card" id="pending" {% if job.status in ('done', 'failed') %}hidden{% endif %}>
+  <div class="eyebrow" id="stage-eyebrow">Analyzing</div>
+  <h1>Reading the <span class="to">deck</span></h1>
+  <p class="lede" style="margin-bottom:0">
+    A full review takes a few minutes. Every page is read, every figure is computed,
+    and every quote is checked back against the source before it reaches the page.
+    This updates itself — you can leave it open.
+  </p>
+  <div class="pulse"><i></i></div>
+  <div class="cta-note" style="text-align:left;margin-top:12px">
+    <span id="stage-text">{{ job.stage }}</span> &middot; <span id="elapsed">0s</span>
+  </div>
+</div>
+
+<!-- failed -->
+<div class="card" id="failed" {% if job.status != 'failed' %}hidden{% endif %}>
+  <div class="eyebrow is-alert">Run failed</div>
+  <h1>Could not <span class="to">complete</span></h1>
+  <p class="lede" id="failstage" style="margin-bottom:0">
+    {% if job.error_stage %}Failed at the {{ job.error_stage }} stage.{% endif %}
+  </p>
+  <div class="notice alert" id="failmsg">{{ job.error or '' }}</div>
+  <a class="cta" href="/" style="display:block;text-align:center;text-decoration:none">Start another review</a>
+</div>
+
+<!-- done -->
+<div class="card" id="result" {% if job.status != 'done' %}hidden{% endif %}>
+  <div class="eyebrow" id="verdict-eyebrow">Complete</div>
+  <h1 id="company">{{ job.company_name or 'Review' }}</h1>
+
+  <p class="verdict-line" id="one-line"></p>
+  <div id="badges" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"></div>
+
+  <h2>Summary</h2>
+  <table class="data"><tbody id="summary"></tbody></table>
+
+  <h2>Red flags</h2>
+  <table class="data"><tbody id="findings"></tbody></table>
+
+  <h2>Files</h2>
+  <ul class="files" id="files"></ul>
+
+  <div id="warnings"></div>
+
+  <a class="cta" href="/" style="display:block;text-align:center;text-decoration:none">
+    Analyze another deck
+  </a>
+</div>
+
+{% endblock %}
+
+{% block footer %}
+  Job {{ job.id }} &middot; <a href="/">new review</a>
+{% endblock %}
+
+{% block script %}
+<script>
+const jobId   = {{ job.id | tojson }};
+const pending = document.getElementById('pending');
+const failed  = document.getElementById('failed');
+const result  = document.getElementById('result');
+
+function esc(value){
+  const d = document.createElement('div');
+  d.textContent = value == null ? '' : String(value);
+  return d.innerHTML;
+}
+
+function badge(text, kind){
+  return '<span class="badge ' + kind + '"><span class="dot"></span>' + esc(text) + '</span>';
+}
+
+function emailLine(e){
+  if (!e) return 'not attempted';
+  if (e.sent) return 'sent to ' + esc((e.recipients || []).join(', '));
+  if (e.error) return '<span style="color:var(--coral-soft)">failed — ' + esc(e.error) + '</span>';
+  return 'skipped — ' + esc(e.skipped_reason || 'unknown reason');
+}
+
+function render(job){
+  const s = job.summary || {};
+
+  document.getElementById('company').textContent = job.company_name || 'Review complete';
+  document.getElementById('one-line').textContent = s.one_line || '';
+
+  const rec = (s.recommendation || '').replace(/_/g, ' ');
+  const recKind = s.recommendation === 'pass' ? 'hold'
+                : s.recommendation === 'watch' ? 'warn' : 'go';
+  const urgKind = s.urgency === 'hold' ? 'hold'
+                : (s.urgency === 'immediate' || s.urgency === 'high') ? 'warn' : 'go';
+
+  document.getElementById('badges').innerHTML =
+      badge(rec, recKind)
+    + badge('urgency ' + (s.urgency || '?'), urgKind)
+    + badge('consent ' + (s.consent || '?'), s.consent === 'obtained' ? 'go' : 'hold');
+
+  const eyebrow = document.getElementById('verdict-eyebrow');
+  eyebrow.textContent = 'Complete';
+  eyebrow.className = 'eyebrow' + (s.urgency === 'hold' ? ' is-alert' : '');
+
+  const rows = [
+    ['Confidence', esc(s.confidence)],
+    ['Domain coverage', esc(s.coverage) + '%'],
+    ['Findings', esc(s.findings) + (s.dropped ? ' · ' + esc(s.dropped) + ' dropped by the citation gate' : '')],
+    ['Disclosure gaps', esc(s.gaps)],
+    ['Next action', esc(s.next_action)],
+    ['Result email', emailLine(s.email)],
+  ];
+  document.getElementById('summary').innerHTML = rows
+    .map(([k, v]) => '<tr><th>' + k + '</th><td>' + v + '</td></tr>').join('');
+
+  const findings = s.top_findings || [];
+  document.getElementById('findings').innerHTML = findings.length
+    ? findings.map(f =>
+        '<tr><th style="width:64px">' + esc(f.priority) + '</th>'
+        + '<td style="width:76px"><span class="sev ' + esc(f.severity) + '">'
+        + esc(f.severity.slice(0, 4).toUpperCase()) + '</span></td>'
+        + '<td>' + esc(f.title) + '</td></tr>').join('')
+    : '<tr><td style="color:var(--ink-500)">No findings survived the citation gate.</td></tr>';
+
+  document.getElementById('files').innerHTML = (job.files || []).map(name =>
+    '<li><a href="/jobs/' + encodeURIComponent(jobId) + '/files/' + encodeURIComponent(name) + '">'
+    + '<span style="color:var(--teal)">&darr;</span>' + esc(name) + '</a></li>').join('');
+
+  const warnings = job.warnings || [];
+  document.getElementById('warnings').innerHTML = warnings.length
+    ? '<h2>Warnings</h2><div class="notice warn"><ul class="plain">'
+      + warnings.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>'
+    : '';
+}
+
+async function poll(){
+  let job;
+  try {
+    const response = await fetch('/jobs/' + encodeURIComponent(jobId) + '.json');
+    if (!response.ok) throw new Error('job not found or expired');
+    job = await response.json();
+  } catch (err) {
+    document.getElementById('stage-text').textContent = 'lost contact with the job';
+    document.getElementById('stage-eyebrow').className = 'eyebrow is-alert';
+    return;
+  }
+
+  document.getElementById('stage-text').textContent = job.stage;
+  document.getElementById('elapsed').textContent = Math.round(job.elapsed_seconds) + 's';
+
+  if (job.status === 'failed') {
+    pending.hidden = true;
+    failed.hidden = false;
+    document.getElementById('failmsg').textContent = job.error || '';
+    document.getElementById('failstage').textContent =
+      job.error_stage ? 'Failed at the ' + job.error_stage + ' stage.' : '';
+    return;
+  }
+
+  if (job.status === 'done') {
+    pending.hidden = true;
+    result.hidden = false;
+    render(job);
+    return;
+  }
+
+  setTimeout(poll, 3000);
+}
+poll();
+</script>
+{% endblock %}

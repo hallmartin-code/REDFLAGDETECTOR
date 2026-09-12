@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets and local config
+.env
+
+# Run artifacts. Generated outputs and debug dumps are reproducible from the
+# fixtures, and may contain founder-supplied material in real runs.
+output/
+.debug/
+workdir/
+*_analysis.json
+*_onepager.pdf
+*_lead.json
+*_lead.csv
+
+# LibreOffice conversion scratch
+_converted/
+
+# Brand assets are committed; they are derived from webapp/static/logo.png
+!webapp/static/

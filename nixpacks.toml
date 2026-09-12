@@ -1,12 +1,14 @@
-# Railway builds with nixpacks. The OCR fallback shells out to tesseract and
-# rasterises pages with poppler, so both binaries have to exist in the image;
-# without them scanned decks are reported as unreadable rather than silently
-# yielding blank pages.
+# Railway builds with nixpacks.
+#
+# Only the setup phase is customised. The install and build phases are left to
+# the Python provider, which creates a virtualenv and installs requirements.txt
+# into it. Overriding install with a bare `python -m pip ...` breaks the build:
+# the nix-provided interpreter has no pip module until the provider's own
+# commands have run.
+#
+# The OCR fallback shells out to tesseract and rasterises pages with poppler,
+# so both binaries must exist in the image. Without them a scanned deck is
+# reported as unreadable rather than silently yielding blank pages.
+
 [phases.setup]
-aptPkgs = ["tesseract-ocr", "poppler-utils"]
-
-[phases.install]
-cmds = ["python -m pip install --upgrade pip", "python -m pip install -r requirements.txt"]
-
-[start]
-cmd = "uvicorn webapp.app:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-keep-alive 75"
+aptPkgs = ["...", "tesseract-ocr", "poppler-utils"]

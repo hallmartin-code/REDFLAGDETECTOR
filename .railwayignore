@@ -1,0 +1,42 @@
+# Upload exclusions for `railway up`.
+#
+# Mirrors .dockerignore. `railway up` uploads the working directory as-is,
+# so without this the local .env -- live API keys included -- is sent to the
+# builder. Secrets reach the container as Railway service variables only.
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# VCS and local tooling
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# Test and debug artifacts
+tests/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+__pycache__/
+*.py[cod]
+
+# Run outputs: regenerated per run, never shipped
+.debug/
+output/
+workdir/
+_converted/
+*_onepager.pdf
+*_analysis.json
+*_lead.json
+*_lead.csv
+
+# Local virtualenvs
+.venv/
+venv/

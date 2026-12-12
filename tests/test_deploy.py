@@ -203,6 +203,7 @@ class TestRequirements:
             "anthropic": "anthropic",
             "pdfplumber": "pdfplumber",
             "pptx": "python-pptx",
+            "docx": "python-docx",
             "openpyxl": "openpyxl",
             "reportlab": "reportlab",
             "pydantic": "pydantic",

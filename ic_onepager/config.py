@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     def archive_max_total_bytes(self) -> int:
         return self.archive_max_total_mb * 1024 * 1024
 
+    # Names offered in the web form's Owner dropdown, comma-separated. Empty
+    # leaves Owner as free text.
+    owners: str = Field(default="", alias="IC_OWNERS")
+
+    @property
+    def owner_names(self) -> list[str]:
+        return [n.strip() for n in self.owners.split(",") if n.strip()]
+
     # -- email notification (Resend) ------------------------------------
     resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
     email_enabled: bool = Field(default=True, alias="IC_EMAIL_ENABLED")

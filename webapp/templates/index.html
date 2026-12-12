@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Deck Analyzer — TEN Capital Network{% endblock %}
+{% block title %}Red Flag Detector — TEN Capital Network{% endblock %}
 {% block content %}
 
 <div class="card">
-  <div class="eyebrow">Deck Analyzer</div>
+  <div class="eyebrow">Red Flag Detector</div>
   <h1>Pitch Deck<span class="arrow">&rarr;</span><span class="to">Investor One&#8209;Pager</span></h1>
   <p class="lede">
     Upload a pitch deck and get a single-page IC screening memo. Every finding is
@@ -30,10 +30,10 @@
         </svg>
       </div>
       <div class="dropzone-title" id="deck-title">Drop a deck here, or click to choose</div>
-      <div class="dropzone-sub">{{ accept_pretty|safe }} &nbsp;&middot;&nbsp; up to {{ max_mb }}&nbsp;MB</div>
+      <div class="dropzone-sub">{% for e in deck_exts %}<b>{{ e }}</b>{% if not loop.last %} &middot; {% endif %}{% endfor %} &nbsp;&middot;&nbsp; up to {{ max_mb }}&nbsp;MB</div>
       <div class="dropzone-sub" style="margin-top:5px">a <b>.zip</b> may hold the deck and its supporting files together</div>
       <input class="file-input" type="file" id="deck-upload" name="deck"
-             accept="{{ accept_attr }}" required>
+             accept="{{ deck_exts|join(',') }}" required>
     </label>
     <div class="chips" id="deck-chips"></div>
 
@@ -42,14 +42,16 @@
       <label class="dropzone compact" id="sup-zone" for="sup-upload">
         <div class="dropzone-title">+ Add supporting documents <span style="color:var(--ink-600);font-weight:400">(optional)</span></div>
         <div class="dropzone-sub">financial model &middot; cap table &middot; contracts &middot; metrics</div>
+        <div class="dropzone-sub" style="margin-top:5px">{% for e in supporting_exts %}<b>{{ e }}</b>{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>
         <input class="file-input" type="file" id="sup-upload" name="supporting"
-               accept="{{ accept_attr }}" multiple>
+               accept="{{ supporting_exts|join(',') }}" multiple>
       </label>
       <div class="chips" id="sup-chips"></div>
+      <span class="hint">Up to {{ max_files }} files per run including the deck, {{ max_mb }}&nbsp;MB each ({{ max_total_mb }}&nbsp;MB in total).</span>
     </div>
 
     <!-- everything else is optional -->
-    <details class="opts">
+    <details class="opts" open>
       <summary>Provenance &amp; options</summary>
       <div class="opts-body">
         <div class="row">
@@ -66,7 +68,16 @@
         <div class="row">
           <div class="field">
             <label class="lbl" for="owner">Owner</label>
+            {% if owners %}
+            <select id="owner" name="owner">
+              <option value="" selected>not assigned</option>
+              {% for name in owners %}
+              <option>{{ name }}</option>
+              {% endfor %}
+            </select>
+            {% else %}
             <input id="owner" name="owner" type="text" placeholder="who picks this up">
+            {% endif %}
           </div>
           <div class="field">
             <label class="lbl" for="company">Company name</label>
@@ -90,10 +101,11 @@
     </details>
 
     <button class="cta" id="submit" type="submit" disabled>Generate one-pager PDF</button>
-    <div class="cta-note" id="cta-note">Choose a deck to begin</div>
+    <div class="cta-note" id="cta-note" role="status">Choose a deck to begin</div>
+    <div class="cta-note">A run takes a few minutes — the model reads every page</div>
   </form>
 
-  <div class="notice alert" id="error" hidden></div>
+  <div class="notice alert" id="error" role="alert" hidden></div>
 
   <div class="disclosure">
     Files are processed on the server and deleted automatically.
@@ -111,7 +123,8 @@
 <script>
 const MAX_BYTES = {{ max_bytes }};
 const MAX_FILES = {{ max_files }};
-const ACCEPT = {{ accept_list|tojson }};
+const DECK_EXTS = {{ deck_exts|tojson }};
+const SUPPORTING_EXTS = {{ supporting_exts|tojson }};
 
 const form     = document.getElementById('form');
 const button   = document.getElementById('submit');
@@ -129,18 +142,19 @@ function extOf(name){
   return i < 0 ? '' : name.slice(i).toLowerCase();
 }
 
-/* A DataTransfer lets us rebuild input.files after a removal, which is the
-   only way to take one file back out of a multi-file selection. */
+/* A DataTransfer is the only way to write input.files, which is what the form
+   actually uploads. */
 function setFiles(input, files){
   const dt = new DataTransfer();
   files.forEach(f => dt.items.add(f));
   input.files = dt.files;
 }
 
-function validate(file){
-  if (!ACCEPT.includes(extOf(file.name))) {
-    return file.name + ' is a ' + (extOf(file.name) || 'typeless') +
-           ' file. Accepted: ' + ACCEPT.join(', ');
+function validate(file, exts){
+  const ext = extOf(file.name);
+  if (!exts.includes(ext)) {
+    return file.name + ' is a ' + (ext || 'typeless') + ' file. Accepted: ' + exts.join(', ') +
+           (SUPPORTING_EXTS.includes(ext) ? '. Add it as a supporting document instead.' : '');
   }
   if (file.size > MAX_BYTES) {
     return file.name + ' is ' + fmtSize(file.size) + '; the limit is ' + fmtSize(MAX_BYTES);
@@ -169,33 +183,44 @@ function chip(file, onRemove){
   return el;
 }
 
-function wire(zoneId, inputId, chipsId, { multiple, onChange }){
+function wire(zoneId, inputId, chipsId, { multiple, exts, onChange }){
   const zone   = document.getElementById(zoneId);
   const input  = document.getElementById(inputId);
   const chips  = document.getElementById(chipsId);
 
+  /* The accepted files. The picker overwrites input.files before we see the
+     change event, so the input cannot say what was chosen before. Every render
+     writes this list back, so what is shown is what is sent. */
+  let files = [];
+
   function render(){
+    setFiles(input, files);
     chips.innerHTML = '';
-    Array.from(input.files).forEach((file, index) => {
+    files.forEach((file, index) => {
       chips.appendChild(chip(file, () => {
-        const kept = Array.from(input.files).filter((_, i) => i !== index);
-        setFiles(input, kept);
+        files = files.filter((_, i) => i !== index);
+        showError('');
         render();
       }));
     });
-    zone.classList.toggle('is-filled', input.files.length > 0);
+    zone.classList.toggle('is-filled', files.length > 0);
     onChange();
+  }
+
+  function isHeld(file){
+    return files.some(f => f.name === file.name && f.size === file.size &&
+                           f.lastModified === file.lastModified);
   }
 
   function accept(list){
     const incoming = Array.from(list);
-    for (const file of incoming) {
-      const problem = validate(file);
-      if (problem) { showError(problem); return; }
+    const problem = incoming.map(f => validate(f, exts)).find(Boolean);
+    if (!problem && incoming.length) {  // empty when the picker is cancelled
+      showError('');
+      files = multiple ? files.concat(incoming.filter(f => !isHeld(f))) : incoming.slice(0, 1);
     }
-    showError('');
-    setFiles(input, multiple ? Array.from(input.files).concat(incoming) : incoming.slice(0, 1));
     render();
+    if (problem) showError(problem);
   }
 
   input.addEventListener('change', () => accept(input.files));
@@ -218,9 +243,9 @@ function wire(zoneId, inputId, chipsId, { multiple, onChange }){
 }
 
 const deck = wire('deck-zone', 'deck-upload', 'deck-chips',
-                  { multiple: false, onChange: refresh });
+                  { multiple: false, exts: DECK_EXTS, onChange: refresh });
 const sup  = wire('sup-zone', 'sup-upload', 'sup-chips',
-                  { multiple: true, onChange: refresh });
+                  { multiple: true, exts: SUPPORTING_EXTS, onChange: refresh });
 
 function refresh(){
   const hasDeck = deck.input.files.length === 1;
@@ -238,8 +263,25 @@ function refresh(){
   } else if (!hasDeck) {
     note.textContent = 'Choose a deck to begin';
   } else {
-    note.textContent = 'Takes a few minutes — the model reads every page';
+    note.textContent = 'Ready: ' + total + (total === 1 ? ' file' : ' files');
   }
+}
+
+/* The server's own message when it sent one, otherwise what the status means
+   and what to do about it. */
+async function failureMessage(response){
+  try {
+    const { detail } = await response.json();
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail) && detail.length) {
+      return 'Check the form: ' + detail.map(d => d.loc[d.loc.length - 1] + ' — ' + d.msg).join('; ');
+    }
+  } catch (_) { /* a proxy error page, not our JSON */ }
+  const code = ' (status ' + response.status + ')';
+  if (response.status === 413) return 'The upload is too large for the server. Remove or compress a file and try again.' + code;
+  if (response.status === 408 || response.status === 504) return 'The upload timed out. Try again, or use smaller files.' + code;
+  if (response.status >= 500) return 'The server had a problem. Wait a minute and try again.' + code;
+  return 'The upload was not accepted.' + code;
 }
 
 form.addEventListener('submit', async (event) => {
@@ -249,22 +291,25 @@ form.addEventListener('submit', async (event) => {
   note.textContent = 'Uploading…';
 
   try {
-    const response = await fetch('/review', { method: 'POST', body: new FormData(form) });
-    if (!response.ok) {
-      let detail = 'Upload failed (' + response.status + ')';
-      try { const body = await response.json(); if (body.detail) detail = body.detail; } catch (_) {}
-      throw new Error(detail);
+    let response;
+    try {
+      response = await fetch('/review', { method: 'POST', body: new FormData(form) });
+    } catch (_) {
+      throw new Error('The upload did not finish. Check your connection and try again. ' +
+                      'If you edited a file after choosing it, remove it and choose it again.');
     }
+    if (!response.ok) throw new Error(await failureMessage(response));
     const { job_id } = await response.json();
     note.textContent = 'Queued…';
     window.location.href = '/jobs/' + job_id;
   } catch (err) {
-    showError(err.message);
-    button.disabled = false;
     refresh();
+    showError(err.message);
   }
 });
 
-refresh();
+/* Also covers returning with the Back button, and browsers that restore an old
+   file selection on reload without showing it. */
+window.addEventListener('pageshow', () => { deck.render(); sup.render(); });
 </script>
 {% endblock %}

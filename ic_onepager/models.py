@@ -218,6 +218,8 @@ class RunMetadata(BaseModel):
     output_tokens: int | None = None
     prompt_sha256: str | None = None
     schema_retries: int = 0
+    # Technical notes on how the model's reply was read. Not user warnings.
+    model_notes: list[str] = Field(default_factory=list)
 
 
 class Analysis(BaseModel):

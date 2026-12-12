@@ -6,6 +6,8 @@ import logging
 import re
 from pathlib import Path
 
+from .csv_file import extract_csv
+from .docx_file import extract_docx
 from .index import ExtractionIndex, SourceDocument, SourceKind
 from .pdf import extract_pdf
 from .pptx import convert_ppt_to_pptx, extract_pptx
@@ -14,11 +16,12 @@ from .xlsx import extract_xlsx
 log = logging.getLogger(__name__)
 
 DECK_EXTS = {".pdf", ".pptx", ".ppt"}
-SHEET_EXTS = {".xlsx", ".xlsm"}
+SHEET_EXTS = {".xlsx", ".xlsm", ".csv"}
+TEXT_EXTS = {".docx"}
 ARCHIVE_EXTS = {".zip"}
 
 # What an extractor can turn into text.
-DOCUMENT_EXTS = DECK_EXTS | SHEET_EXTS
+DOCUMENT_EXTS = DECK_EXTS | SHEET_EXTS | TEXT_EXTS
 # What a user may hand the app. An archive is expanded into DOCUMENT_EXTS
 # first; extract_file never sees one.
 SUPPORTED_EXTS = DOCUMENT_EXTS | ARCHIVE_EXTS
@@ -84,6 +87,10 @@ def extract_file(
             doc = extract_pptx(converted, kind=resolved_kind, converted_from=str(path))
             doc.extraction_notes.append("converted from legacy .ppt via LibreOffice")
             return doc
+        if ext == ".docx":
+            return extract_docx(path, kind=resolved_kind)
+        if ext == ".csv":
+            return extract_csv(path, kind=resolved_kind)
         if ext in SHEET_EXTS:
             return extract_xlsx(path, kind=None if kind is None else kind)
     except UnreadableSource:

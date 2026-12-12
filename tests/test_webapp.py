@@ -17,6 +17,10 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
+    # /review answers 503 before validating anything when no key is set. Nothing
+    # here reaches the API: run_review is stubbed wherever a job starts.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr("ic_onepager.config._settings", None)
     monkeypatch.setenv("IC_WORK_DIR", str(tmp_path / "runs"))
 
     import importlib
@@ -102,6 +106,34 @@ class TestUploadValidation:
         )
         assert r.status_code == 400
         assert "at most" in r.json()["detail"]
+
+    @pytest.mark.parametrize("name", ["model.xlsx", "cap.csv", "contract.docx"])
+    def test_a_supporting_type_is_refused_as_the_deck(self, client, name):
+        r = client.post("/review", files={"deck": (name, b"x", "application/octet-stream")})
+        assert r.status_code == 400
+        assert "supporting document" in r.json()["detail"]
+
+    def test_files_sharing_a_name_do_not_overwrite_each_other(self, client, monkeypatch):
+        import threading
+
+        from webapp import app as app_module
+
+        seen, ran = {}, threading.Event()
+
+        def fake_run_review(deck, supporting, **kwargs):
+            seen["contents"] = [p.read_bytes() for p in (deck, *supporting)]
+            ran.set()
+            raise RuntimeError("stop")
+
+        monkeypatch.setattr(app_module, "run_review", fake_run_review)
+        r = client.post("/review", files=[
+            ("deck", ("a.pdf", b"the deck", "application/pdf")),
+            ("supporting", ("a.pdf", b"first", "application/pdf")),
+            ("supporting", ("a.pdf", b"second", "application/pdf")),
+        ])
+        assert r.status_code == 202
+        assert ran.wait(5)
+        assert seen["contents"] == [b"the deck", b"first", b"second"]
 
     def test_filename_is_sanitised(self, client):
         from webapp.app import safe_name
@@ -206,13 +238,35 @@ class TestInterfaceMatchesTheServer:
             assert ext in html, f"{ext} is supported but not offered in the UI"
 
     def test_no_unsupported_type_is_offered(self, client):
-        """The original design advertised .docx, which the pipeline cannot read."""
+        """The page once advertised types the pipeline could not read."""
         html = client.get("/").text
         accept = html.split('accept="', 1)[1].split('"', 1)[0]
         from ic_onepager.ingest.router import SUPPORTED_EXTS
 
         for ext in accept.split(","):
             assert ext in SUPPORTED_EXTS, f"UI offers {ext}, which is not supported"
+
+    def test_the_deck_box_offers_presentations_only(self, client):
+        html = client.get("/").text
+        deck_accept = html.split('name="deck"', 1)[1].split('accept="', 1)[1].split('"', 1)[0]
+        assert set(deck_accept.split(",")) == {".pdf", ".ppt", ".pptx", ".zip"}
+
+    def test_owner_is_a_dropdown_once_names_are_configured(self, client, monkeypatch):
+        from ic_onepager.config import Settings
+        from webapp import app as app_module
+
+        def with_owners(names):
+            monkeypatch.setattr(
+                app_module, "get_settings",
+                lambda: Settings(ANTHROPIC_API_KEY="k", IC_OWNERS=names),
+            )
+            return client.get("/").text
+
+        assert '<input id="owner"' in with_owners("")
+        html = with_owners("Ann Example, Bo Example")
+        assert '<select id="owner"' in html
+        assert "<option>Ann Example</option>" in html
+        assert "<option>Bo Example</option>" in html
 
     def test_size_limit_shown_matches_the_server(self, client):
         from webapp import app as app_module

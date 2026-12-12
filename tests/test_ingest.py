@@ -167,3 +167,84 @@ class TestLegacyPpt:
         monkeypatch.setattr(Path, "exists", lambda self: False)
         with pytest.raises(RuntimeError, match="LibreOffice"):
             convert_ppt_to_pptx(tmp_path / "deck.ppt", tmp_path)
+
+
+class TestCsv:
+    def _index(self, tmp_path, data: bytes):
+        f = tmp_path / "acme_cap_table.csv"
+        f.write_bytes(data)
+        return build_index(FIXTURES / "messy" / "vaneer_deck.pdf", [f])
+
+    @pytest.mark.parametrize("data", [
+        "Holder,Ownership %\nFounder A,60%\nCafé Fund,43%\n".encode("utf-8-sig"),
+        "Holder;Ownership %\r\nFounder A;60%\r\nCafé Fund;43%\r\n".encode("cp1252"),
+        "Holder\tOwnership %\nFounder A\t60%\nCafé Fund\t43%\n".encode("utf-16"),
+    ])
+    def test_a_cap_table_csv_reaches_the_cap_table_parser(self, tmp_path, data):
+        from ic_onepager.compute.captable import parse_cap_table
+
+        index = self._index(tmp_path, data)
+        doc = index.document("acme_cap_table.csv")
+        assert doc.kind == "cap_table"
+        assert doc.pages[0].tables[0].rows[2] == ("Café Fund", "43%")
+        assert [r.holder for r in parse_cap_table(index).rows] == ["Founder A", "Café Fund"]
+
+    def test_truncation_is_reported(self, tmp_path):
+        doc = self._index(tmp_path, b"a,b\n" * 500).document("acme_cap_table.csv")
+        assert len(doc.pages[0].tables[0].rows) == 400
+        assert any("only the first 400 rows" in n for n in doc.extraction_notes)
+
+    def test_a_binary_file_named_csv_is_unreadable(self, tmp_path):
+        doc = self._index(tmp_path, b"PK\x03\x04\x00\x00").document("acme_cap_table.csv")
+        assert any("UNREADABLE" in n for n in doc.extraction_notes)
+
+
+class TestDocx:
+    def test_text_and_tables_are_citable(self, tmp_path):
+        from docx import Document
+
+        d = Document()
+        d.add_paragraph("Either party may terminate on 30 days notice.")
+        t = d.add_table(rows=1, cols=2)
+        t.cell(0, 0).text, t.cell(0, 1).text = "Annual fee", "$120,000"
+        for i in range(40):
+            d.add_paragraph(f"Clause {i}. " + "Lorem ipsum dolor sit amet. " * 8)
+        f = tmp_path / "customer_contract.docx"
+        d.save(str(f))
+
+        index = build_index(FIXTURES / "messy" / "vaneer_deck.pdf", [f])
+        doc = index.document(f.name)
+        assert doc.kind == "contract"
+        assert [p.locator for p in doc.pages][:2] == ["part 1", "part 2"]
+        assert doc.pages[0].tables[0].rows == (("Annual fee", "$120,000"),)
+        for i in range(40):
+            assert index.find(f"Clause {i}. Lorem", source_file=f.name)
+        tier, page = index.verify(
+            "Either party may terminate on 30 days notice.", f.name, "part 1"
+        )
+        assert tier == 0 and page.locator == "part 1"
+
+    def test_tracked_changes_and_content_controls_are_read(self, tmp_path):
+        """python-docx's own paragraph text drops both without a word."""
+        from docx import Document
+        from docx.oxml import parse_xml
+        from docx.oxml.ns import nsdecls
+
+        d = Document()
+        body = d.element.body
+        body.insert(0, parse_xml(
+            f"<w:p {nsdecls('w')}><w:pPr><w:tabs><w:tab w:val='left' w:pos='720'/></w:tabs></w:pPr>"
+            "<w:r><w:t xml:space='preserve'>Liability is </w:t></w:r>"
+            "<w:del w:id='1' w:author='x'><w:r><w:delText>capped</w:delText></w:r></w:del>"
+            "<w:ins w:id='2' w:author='x'><w:r><w:t>uncapped</w:t></w:r></w:ins></w:p>"
+        ))
+        body.insert(1, parse_xml(
+            f"<w:sdt {nsdecls('w')}><w:sdtContent><w:p><w:r><w:t>Term: 36 months"
+            "</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+        ))
+        f = tmp_path / "msa.docx"
+        d.save(str(f))
+
+        doc = extract_file(f)
+        assert doc.pages[0].raw_text == "Liability is uncapped\nTerm: 36 months"
+        assert any("tracked changes" in n for n in doc.extraction_notes)

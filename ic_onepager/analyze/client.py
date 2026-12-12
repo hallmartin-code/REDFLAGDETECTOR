@@ -25,8 +25,8 @@ log = logging.getLogger(__name__)
 TOOL_NAME = "submit_ic_review"
 
 _RETRY_HINT = (
-    "\n\nIMPORTANT: respond by calling the submit_ic_review tool with the review "
-    "object as its input. Return no prose."
+    "\n\nIMPORTANT: respond by calling the submit_ic_review tool, passing `company`, "
+    "`verdict` and the other fields directly as its arguments. Return no prose."
 )
 
 
@@ -82,8 +82,9 @@ def _tool_definition(*, strict: bool = False) -> dict:
             "carry at least one verbatim quote with its source file and locator. "
             "Respect every length limit in the schema: `title` is at most 80 "
             "characters, `one_line` at most 160, and each evidence `quote` at "
-            "most 240. The tool input is the review object itself, with `company` "
-            "and `verdict` as top-level keys."
+            "most 240. Pass `company`, `verdict`, `findings`, `domain_assessments` "
+            "and `disclosure_gaps` directly as the top-level arguments; do not nest "
+            "them inside another object."
         ),
         "input_schema": _strictify(schema) if strict else schema,
     }
@@ -151,7 +152,8 @@ def _unwrap_envelope(payload: dict) -> tuple[dict, str | None]:
     that wrapper is not patching the payload - no field is added, removed or
     altered, and the object inside is still validated against the schema in
     full. Content is never repaired; only the envelope is. The unwrap is
-    recorded so it shows up in the run metadata rather than passing silently.
+    recorded in the run metadata (`run.model_notes`) rather than passing
+    silently. It is not a user warning: nothing about the review changed.
     """
     if (
         isinstance(payload, dict)

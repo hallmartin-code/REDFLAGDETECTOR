@@ -68,7 +68,12 @@ python -m pip install -r requirements.txt
 export ANTHROPIC_API_KEY=sk-ant-...        # or put it in .env
 ```
 
-Accepts `.pdf`, `.pptx`, `.ppt`, `.xlsx`, `.xlsm`, and `.zip`. An archive is
+On the web form the deck may be `.pdf`, `.pptx`, `.ppt`, or a `.zip` holding one.
+Supporting documents may also be `.xlsx`, `.xlsm`, `.csv`, or `.docx`. Word files
+carry no page numbers, so their findings are cited as "part 1", "part 2" and so
+on, and tracked changes are read as accepted.
+
+An archive is
 expanded before anything else: the primary deck is chosen from its contents
 (a presentation beats a spreadsheet, a deck-sounding filename beats a generic
 one) and everything else becomes supporting material. The choice is recorded in
@@ -142,6 +147,7 @@ railway up
 | `IC_EFFORT` | no | `low`…`max`, default `high` |
 | `IC_MAX_UPLOAD_MB` | no | Default 25 |
 | `IC_MAX_FILES` | no | Default 6 |
+| `IC_OWNERS` | no | Comma-separated names for the Owner dropdown; unset leaves it free text. Visible to anyone with the URL |
 | `RESEND_API_KEY` | for email | From resend.com → API Keys |
 | `IC_EMAIL_TO` | no | Default `Info@tencapital.group`; comma-separated for several |
 | `IC_EMAIL_FROM` | no | Must be on a domain verified in Resend |
@@ -200,7 +206,7 @@ the recipient knows a lead is on hold.
 ```
 ic_onepager/
   cli.py  config.py  models.py  pipeline.py
-  ingest/    router, pdf, pptx, xlsx, ocr, index (ExtractionIndex)
+  ingest/    router, pdf, pptx, xlsx, csv_file, docx_file, ocr, index (ExtractionIndex)
   extract/   figures, normalize
   compute/   metrics, captable, consistency, facts, pipeline
   analyze/   prompt, client, rank, validate

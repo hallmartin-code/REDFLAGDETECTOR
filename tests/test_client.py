@@ -215,6 +215,29 @@ class TestCallModel:
         assert len(fake.messages.calls) == 1
         assert any("wrapped in a 'input' key" in n for n in result.notes)
 
+    def test_envelope_note_goes_to_the_run_record_not_the_user(
+        self, monkeypatch, settings, tmp_path
+    ):
+        """It once showed in the warnings box, where it means nothing to a founder."""
+        from pptx import Presentation
+
+        from ic_onepager import pipeline
+
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[1])
+        slide.shapes.title.text = "Kestrel Health"
+        slide.placeholders[1].text = "Cash on hand $1,640,000. Monthly burn $410,000."
+        deck = tmp_path / "kestrel_deck.pptx"
+        prs.save(deck)
+
+        fake = FakeClient([FakeMessage({"input": valid_payload()})])
+        monkeypatch.setattr("ic_onepager.analyze.client._client", lambda s: fake)
+        outputs = pipeline.run_review(
+            deck, out_dir=tmp_path / "out", settings=settings, notify=False
+        )
+        assert not any("payload" in w for w in outputs.warnings)
+        assert outputs.analysis.run.model_notes == ["payload arrived wrapped in a 'input' key"]
+
     def test_envelope_with_extra_keys_is_not_unwrapped(self, monkeypatch, one_pass, settings):
         """Only a *sole* envelope key is structural; anything else is content."""
         ambiguous = {"input": valid_payload(), "commentary": "also here"}

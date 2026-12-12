@@ -26,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 
 from ic_onepager.analyze.prompt import OperatorMetadata
 from ic_onepager.config import get_settings
-from ic_onepager.ingest.router import SUPPORTED_EXTS
+from ic_onepager.ingest.router import ARCHIVE_EXTS, DECK_EXTS, SUPPORTED_EXTS
 from ic_onepager.lead.build import parse_submitter
 from ic_onepager.pipeline import PipelineError, run_review
 
@@ -40,6 +40,10 @@ TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 MAX_UPLOAD_BYTES = int(os.environ.get("IC_MAX_UPLOAD_MB", "25")) * 1024 * 1024
 MAX_FILES = int(os.environ.get("IC_MAX_FILES", "6"))
 WORK_ROOT = Path(os.environ.get("IC_WORK_DIR", "/tmp/ic-onepager-runs"))
+
+# The deck box takes presentations only: a spreadsheet reviewed as the deck
+# makes a poor memo. Everything else belongs in the supporting box.
+DECK_UPLOAD_EXTS = DECK_EXTS | ARCHIVE_EXTS
 
 STATIC_DIR = BASE_DIR / "static"
 
@@ -67,17 +71,30 @@ def safe_name(name: str) -> str:
     return cleaned or "file"
 
 
-async def save_upload(upload: UploadFile, dest_dir: Path) -> Path:
+def unique_path(path: Path) -> Path:
+    """Two uploads may share a name; the second must not overwrite the first."""
+    candidate, n = path, 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}_{n}{path.suffix}")
+        n += 1
+    return candidate
+
+
+async def save_upload(upload: UploadFile, dest_dir: Path, allowed: set[str]) -> Path:
     ext = Path(upload.filename or "").suffix.lower()
-    if ext not in SUPPORTED_EXTS:
+    if ext not in allowed:
+        hint = (
+            ". Add it as a supporting document instead."
+            if ext in SUPPORTED_EXTS else ""
+        )
         raise HTTPException(
             status_code=400,
             detail=(
                 f"{upload.filename!r} has unsupported type {ext or '(none)'}. "
-                f"Supported: {', '.join(sorted(SUPPORTED_EXTS))}"
+                f"Supported: {', '.join(sorted(allowed))}{hint}"
             ),
         )
-    dest = dest_dir / safe_name(upload.filename or f"upload{ext}")
+    dest = unique_path(dest_dir / safe_name(upload.filename or f"upload{ext}"))
     size = 0
     with dest.open("wb") as fh:
         while chunk := await upload.read(1024 * 1024):
@@ -117,7 +134,6 @@ def healthz() -> JSONResponse:
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def index(request: Request) -> HTMLResponse:
     settings = get_settings()
-    accepted = sorted(SUPPORTED_EXTS)
     return TEMPLATES.TemplateResponse(
         request, "index.html",
         {
@@ -129,9 +145,12 @@ def index(request: Request) -> HTMLResponse:
             # The accepted types and the notified address are read from the
             # server rather than written into the page, so the interface cannot
             # promise something the pipeline does not do.
-            "accept_list": accepted,
-            "accept_attr": ",".join(accepted),
-            "accept_pretty": " &middot; ".join(f"<b>{e}</b>" for e in accepted),
+            "deck_exts": sorted(DECK_UPLOAD_EXTS),
+            "supporting_exts": sorted(SUPPORTED_EXTS),
+            # Nothing caps the request as a whole, so the most a run can carry
+            # is every slot filled to the per-file limit.
+            "max_total_mb": MAX_FILES * MAX_UPLOAD_BYTES // (1024 * 1024),
+            "owners": settings.owner_names,
             "email_configured": settings.email_configured and settings.email_enabled,
             "email_to": ", ".join(settings.email_recipients),
         },
@@ -218,8 +237,10 @@ async def start_review(
     uploads.mkdir(parents=True, exist_ok=True)
 
     try:
-        deck_path = await save_upload(deck, uploads)
-        supporting_paths = [await save_upload(f, uploads) for f in extras]
+        deck_path = await save_upload(deck, uploads, DECK_UPLOAD_EXTS)
+        supporting_paths = [
+            await save_upload(f, uploads, SUPPORTED_EXTS) for f in extras
+        ]
     except HTTPException:
         store.discard(job.id)
         raise

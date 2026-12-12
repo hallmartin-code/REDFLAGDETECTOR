@@ -192,7 +192,6 @@ def run_review(
     except ModelCallError as exc:
         raise PipelineError(str(exc), stage="model", exit_code=3) from exc
     _dump(workdir, "05_raw_model.json", dump_raw(call.raw_json))
-    warnings.extend(call.notes)
 
     # -- validate + rank -------------------------------------------------
     result = validate(call.response, index, bundle, strict=strict)
@@ -233,6 +232,7 @@ def run_review(
             output_tokens=call.output_tokens,
             prompt_sha256=call.prompt_sha256,
             schema_retries=call.schema_retries,
+            model_notes=call.notes,
         ),
         company=company,
         verdict=call.response.verdict,

@@ -96,8 +96,7 @@ function render(job){
 
   document.getElementById('badges').innerHTML =
       badge(rec, recKind)
-    + badge('urgency ' + (s.urgency || '?'), urgKind)
-    + badge('consent ' + (s.consent || '?'), s.consent === 'obtained' ? 'go' : 'hold');
+    + badge('urgency ' + (s.urgency || '?'), urgKind);
 
   const eyebrow = document.getElementById('verdict-eyebrow');
   eyebrow.textContent = 'Complete';

@@ -91,16 +91,8 @@ function render(job){
   const rec = (s.recommendation || '').replace(/_/g, ' ');
   const recKind = s.recommendation === 'pass' ? 'hold'
                 : s.recommendation === 'watch' ? 'warn' : 'go';
-  const urgKind = s.urgency === 'hold' ? 'hold'
-                : (s.urgency === 'immediate' || s.urgency === 'high') ? 'warn' : 'go';
 
-  document.getElementById('badges').innerHTML =
-      badge(rec, recKind)
-    + badge('urgency ' + (s.urgency || '?'), urgKind);
-
-  const eyebrow = document.getElementById('verdict-eyebrow');
-  eyebrow.textContent = 'Complete';
-  eyebrow.className = 'eyebrow' + (s.urgency === 'hold' ? ' is-alert' : '');
+  document.getElementById('badges').innerHTML = badge(rec, recKind);
 
   const rows = [
     ['Confidence', esc(s.confidence)],
